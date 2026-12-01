@@ -1,0 +1,547 @@
+\documentclass[aspectratio=169, 11pt]{beamer}
+
+% Theme and colors
+\usetheme{Madrid}
+\usecolortheme{whale}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+% Packages
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% Code listing style
+\lstset{
+    basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!60!black},
+    stringstyle=\color{red},
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10}
+}
+
+% Custom colors
+\definecolor{darkblue}{RGB}{25,55,95}
+\definecolor{lightblue}{RGB}{100,149,237}
+
+% Title information
+\title[BTP-2023-124]{Aerial Target Detection and Tracking Using a Drone}
+\subtitle{B.Tech Project Phase 1 Progress Report}
+\author{Team Members: Gautam Gandhi, Parth Tokekar, Deepak Pandey, Kondabattini Roshan}
+\institute{IIIT Hyderabad}
+\date{\today}
+
+\begin{document}
+
+% ===== TITLE SLIDE =====
+\begin{frame}
+    \titlepage
+\end{frame}
+
+% ===== OUTLINE =====
+\begin{frame}{Outline}
+    \tableofcontents
+\end{frame}
+
+% ===== SECTION 1: INTRODUCTION =====
+\section{Introduction}
+
+\begin{frame}{Problem Statement}
+    \textbf{Objective:} Design an algorithm for a chaser drone to autonomously detect and track a moving target drone.
+    
+    \vspace{0.5cm}
+    \textbf{Key Challenges We Are Addressing:}
+    \begin{itemize}
+        \item Real-time target detection from an airborne platform
+        \item Tracking under occlusions
+        \item Obstacle avoidance in cluttered environments
+        \item Stable flight control while pursuing a moving target
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Project Overview}
+    \begin{table}[h]
+        \centering
+        \begin{tabular}{lll}
+            \toprule
+            \textbf{Phase} & \textbf{Focus} & \textbf{Status} \\
+            \midrule
+            Phase 1 & Simulation-based development & \textbf{In Progress} \\
+            Phase 2 & Hardware testing & Upcoming \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \vspace{0.5cm}
+    \textbf{Current Progress (Phase 1):}
+    \begin{itemize}
+        \item Studied relevant literature on detection, tracking, and control
+        \item Set up PyBullet simulation environment
+        \item Implemented basic detection and flight control
+        \item Working prototype simulation (demo available)
+    \end{itemize}
+\end{frame}
+
+% ===== SECTION 2: LITERATURE SURVEY =====
+\section{Literature Survey}
+
+\begin{frame}{Literature Survey: Key Papers Studied}
+    \textbf{1. PID Flight Control} -- Salih et al. (2010) \cite{salih2010}
+    \begin{itemize}
+        \item \textbf{Used:} Cascade PID architecture for quadcopter control
+        \item Implemented position, altitude, and attitude controllers in our simulation
+    \end{itemize}
+    
+    \vspace{0.4cm}
+    \textbf{2. Obstacle Avoidance} -- Budiyanto et al. (2015) \cite{budiyanto2015}
+    \begin{itemize}
+        \item \textbf{Used:} Artificial Potential Field (APF) method
+        \item Implemented repulsive forces from obstacles using raycasts
+    \end{itemize}
+    
+    \vspace{0.4cm}
+    \textbf{3. Color-Based Detection} -- Kadouf and Mustafah (2013) \cite{kadouf2013}
+    \begin{itemize}
+        \item \textbf{Used:} HSV color space for target detection
+        \item Implemented red color thresholding with morphological filtering
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Literature Survey: Papers for Future Work}
+    \textbf{4. Visual Servoing} -- Wang and Shi (2022) \cite{wang2022}
+    \begin{itemize}
+        \item \textbf{Studying:} Image-based visual servo control
+        \item Plan to improve our waypoint generation using IBVS principles
+    \end{itemize}
+    
+    \vspace{0.4cm}
+    \textbf{5. Deep Learning Detection} -- Alshaer et al. (2025) \cite{alshaer2025}
+    \begin{itemize}
+        \item \textbf{Plan to use:} YOLO/CNN-based detection in Phase 2
+        \item Will replace HSV detection for real-world robustness
+    \end{itemize}
+    
+    % \vspace{0.4cm}
+    % \textbf{6. UAV-to-UAV Tracking} -- Rozantsev et al. \cite{rozantsev2017}
+    % \begin{itemize}
+    %     \item \textbf{Studying:} Challenges specific to drone-to-drone tracking
+    %     \item Useful for understanding real-world deployment issues
+    % \end{itemize}
+\end{frame}
+
+% ===== SECTION 3: PROPOSED SOLUTION =====
+\section{Proposed Solution}
+
+\begin{frame}{System Architecture Overview}
+    \textbf{Five-Stage Pipeline:}
+    \begin{enumerate}
+        \item \textbf{Physics Setup} -- PyBullet engine, URDF drone models, environment
+        \item \textbf{Flight Controller} -- Cascade PID (position, altitude, attitude)
+        \item \textbf{Onboard Camera} -- Forward-facing with depth buffer
+        \item \textbf{Vision Pipeline} -- HSV detection, depth estimation, obstacle sensing
+        \item \textbf{Visual Servo} -- Waypoint commander, closed-loop control
+    \end{enumerate}
+    
+    \vspace{0.3cm}
+    \textbf{Additional Modules:}
+    \begin{itemize}
+        \item \textbf{Target Memory} -- Handles occlusion with velocity-based prediction
+        \item \textbf{Obstacle Avoidance} -- Potential field with 360\textdegree{} raycast sensing
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{System Architecture Diagram}
+    \centering
+    \begin{tikzpicture}[scale=0.85, transform shape,
+        block/.style={rectangle, draw, fill=blue!20, text width=2.2cm, text centered, rounded corners, minimum height=1.2cm},
+        arrow/.style={->, thick, >=stealth}]
+        
+        % Blocks
+        \node[block, fill=lightblue!40] (sensors) at (0,0) {\textbf{SENSORS}\\Camera\\Depth\\Raycasts};
+        \node[block, fill=green!30] (perception) at (3.5,0) {\textbf{PERCEPTION}\\HSV Detection\\Depth Est.\\Obstacle Det.};
+        \node[block, fill=orange!40] (decision) at (7,0) {\textbf{DECISION}\\Target Memory\\Waypoint Gen.\\Visual Servo};
+        \node[block, fill=red!30] (control) at (10.5,0) {\textbf{CONTROL}\\PID Flight\\Thrust\\Attitude};
+        \node[block, fill=purple!30] (actuators) at (7,-2.5) {\textbf{ACTUATORS}\\4 Motors};
+        
+        % Arrows
+        \draw[arrow] (sensors) -- (perception);
+        \draw[arrow] (perception) -- (decision);
+        \draw[arrow] (decision) -- (control);
+        \draw[arrow] (control) |- (actuators);
+        \draw[arrow, dashed] (actuators) -| (sensors);
+        
+    \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Detection Algorithm: HSV Color Detection}
+    \textbf{Pipeline Steps:}
+    \begin{enumerate}
+        \item RGB $\rightarrow$ HSV conversion (illumination invariance)
+        \item Red color thresholding (hue wraps at 0\textdegree/180\textdegree)
+        \item Morphological operations (open/close) for noise removal
+        \item Contour detection $\rightarrow$ largest contour = target
+        \item Bounding box extraction with centroid calculation
+    \end{enumerate}
+    
+    \vspace{0.3cm}
+    \textbf{HSV Thresholds for Red:}
+    \begin{itemize}
+        \item Range 1: $H \in [0, 15]$, $S \in [100, 255]$, $V \in [80, 255]$
+        \item Range 2: $H \in [165, 180]$, $S \in [100, 255]$, $V \in [80, 255]$
+    \end{itemize}
+    
+    \vspace{0.3cm}
+    % \textbf{Segmentation Mask:} Filters false positives using PyBullet object IDs
+\end{frame}
+
+\begin{frame}{Flight Controller: Cascade PID}
+    \begin{table}[h]
+        \centering
+        \begin{tabular}{lccl}
+            \toprule
+            \textbf{Controller} & \textbf{$K_P$} & \textbf{$K_D$} & \textbf{Purpose} \\
+            \midrule
+            XY Position & 2.5 & 2.0 & Horizontal movement \\
+            Altitude & 6.0 & 4.0 & Vertical stability \\
+            Attitude & 0.04 & 0.03 & Orientation control \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \vspace{0.3cm}
+    \textbf{Control Law (Altitude):}
+    \begin{equation*}
+        F_{thrust} = F_{hover} + K_P \cdot e_z - K_D \cdot \dot{z}
+    \end{equation*}
+    
+    where $F_{hover} = m \cdot g$ and $e_z = z_{waypoint} - z_{current}$
+    
+    \vspace{0.3cm}
+    % \textbf{Key Design:} Thrust applied in \textbf{WORLD frame} (+Z up) ensures gravity compensation regardless of body tilt.
+\end{frame}
+
+\begin{frame}{Visual Servo Control}
+    \begin{table}[h]
+        \centering
+        \begin{tabular}{lcl}
+            \toprule
+            \textbf{Parameter} & \textbf{Value} & \textbf{Function} \\
+            \midrule
+            $K_{S,yaw}$ & 0.00015 & Pixel X-error $\rightarrow$ yaw delta \\
+            $K_{S,alt}$ & 0.0008 & Pixel Y-error $\rightarrow$ altitude delta \\
+            $K_{S,dist}$ & 0.020 & Depth error $\rightarrow$ forward delta \\
+            $d_{desired}$ & 2.0 m & Target following distance \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \vspace{0.3cm}
+    \textbf{Waypoint Generation:}
+    \begin{align*}
+        x_{wp} &= x_{chaser} + (d_{target} - d_{desired}) \cdot \cos(\psi) \\
+        y_{wp} &= y_{chaser} + (d_{target} - d_{desired}) \cdot \sin(\psi) \\
+        z_{wp} &= z_{chaser} - K_{S,alt} \cdot c_{y,norm} \cdot \frac{H_{cam}}{2}
+    \end{align*}
+\end{frame}
+
+\begin{frame}{Occlusion Handling: Target Memory System}
+    \textbf{State Machine:}
+    \begin{center}
+    \begin{tikzpicture}[scale=0.85, transform shape,
+        state/.style={rectangle, draw, rounded corners, minimum width=2.5cm, minimum height=0.8cm}]
+        
+        \node[state, fill=green!30] (tracking) at (0,0) {TRACKING};
+        \node[state, fill=orange!30] (predicting) at (5.5,0) {PREDICTING};
+        \node[state, fill=red!30] (searching) at (5.5,-2.5) {SEARCHING};
+        
+        \draw[->, thick] (tracking) -- node[above] {target lost} (predicting);
+        \draw[->, thick] (predicting) -- node[right] {timeout (5s)} (searching);
+        \draw[->, thick] (searching) -| node[below, pos=0.25] {target found} (-1,-2.5) |- (tracking);
+        \draw[->, thick] (predicting) to[out=180, in=90] node[left, pos=0.6] {target visible} (tracking);
+        
+    \end{tikzpicture}
+    \end{center}
+    
+    \vspace{0.3cm}
+    \textbf{Velocity Estimation (EMA):}
+    \begin{equation*}
+        \vec{v}_{est} = \alpha \cdot \vec{v}_{raw} + (1-\alpha) \cdot \vec{v}_{prev}, \quad \alpha = 0.15
+    \end{equation*}
+    
+    \textbf{Position Prediction:}
+    \begin{equation*}
+        \vec{p}_{predicted} = \vec{p}_{last\_seen} + \vec{v}_{est} \cdot \Delta t_{lost}
+    \end{equation*}
+\end{frame}
+
+\begin{frame}{Obstacle Avoidance: Potential Field}
+    \textbf{Raycast Configuration:}
+    \begin{itemize}
+        \item Horizontal rays: 16 (full 360\textdegree{} coverage)
+        \item Vertical rays: 3 ($-20$\textdegree, $0$\textdegree, $+20$\textdegree)
+        \item Detection range: 4.0 meters
+        \item Critical range: 0.8 meters (maximum repulsion)
+    \end{itemize}
+    
+    \vspace{0.3cm}
+    \textbf{Repulsive Force Calculation:}
+    \begin{equation*}
+        \vec{F}_{rep} = K_{rep} \cdot \left( \frac{1}{d} - \frac{1}{d_{detect}} \right) \cdot \hat{n}_{away}
+    \end{equation*}
+    
+    where $K_{rep} = 3.0$, $d$ is distance to obstacle, $\hat{n}_{away}$ is unit vector away from obstacle.
+    
+    \vspace{0.3cm}
+    % \textbf{Integration:} Repulsive force added to waypoint for smooth trajectory deflection.
+\end{frame}
+
+% ===== SECTION 4: SIMULATION =====
+\section{Simulation}
+
+\begin{frame}{Simulation Environment: PyBullet}
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \textbf{Physics Parameters:}
+            \begin{itemize}
+                \item Physics rate: 240 Hz
+                \item Control loop: 120 Hz
+                \item Gravity: 9.81 m/s²
+                \item Drone mass: 0.5 kg
+            \end{itemize}
+            
+            \vspace{0.3cm}
+            \textbf{Environment:}
+            \begin{itemize}
+                \item Textured ground (grass + roads)
+                \item 7 Buildings (1.4--2.5m)
+                \item 10 Trees (trunks + canopy)
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.5\textwidth}
+            \textbf{Target Motion:}
+            \begin{itemize}
+                \item 8-like 3D curve trajectory
+                \item Manual keyboard control
+            \end{itemize}
+            
+            \vspace{0.3cm}
+            \textbf{Visual Elements:}
+            \begin{itemize}
+                \item RED drone -- Target
+                \item BLUE drone -- Chaser
+                \item GREEN sphere -- Waypoint
+            \end{itemize}
+            
+            \vspace{0.3cm}
+            \textbf{Camera:}
+            \begin{itemize}
+                \item 320 $\times$ 240 resolution
+                \item 75\textdegree{} FOV
+                \item Onboard HUD display
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Simulation Demonstration}
+    \centering
+    \textbf{[LIVE DEMO / VIDEO]}
+    
+    \vspace{0.5cm}
+    \begin{block}{Demo Controls}
+        \begin{itemize}
+            \item \texttt{M} -- Toggle Manual/Scripted mode
+            \item Arrow keys -- Move target drone
+            \item \texttt{R/F} -- Target altitude up/down
+            \item \texttt{Q} -- Quit simulation
+        \end{itemize}
+    \end{block}
+    
+    \vspace{0.3cm}
+    \begin{block}{Onboard Camera HUD Shows}
+        \begin{itemize}
+            \item Detection bounding box and distance
+            \item Memory state (TRACKING/PREDICTING/SEARCHING)
+            \item Obstacle proximity information
+            \item Separation distance and chaser speed
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% ===== SECTION 5: RESULTS =====
+\section{Results}
+
+\begin{frame}{Current Implementation Status}
+    \begin{table}[h]
+        \centering
+        \begin{tabular}{lc}
+            \toprule
+            \textbf{Component} & \textbf{Status} \\
+            \midrule
+            PyBullet simulation setup & Done \\
+            Drone models (URDF) & Done \\
+            PID flight controller & Done \\
+            HSV-based detection & Done \\
+            Basic visual servo control & Done \\
+            Target memory (occlusion) & Done \\
+            Obstacle avoidance & Done \\
+            \midrule
+            Deep learning detection & Planned \\
+            Kalman filter tracking & Planned \\
+            Hardware deployment & Phase 2 \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    
+    \vspace{0.3cm}
+    \textbf{Note:} Current implementation is a working prototype in simulation.
+\end{frame}
+
+\begin{frame}{Preliminary Observations}
+    \textbf{What Works:}
+    \begin{itemize}
+        \item HSV detection successfully identifies red target in simulation
+        \item PID controller maintains stable flight
+        \item Chaser follows target at approximately 2m distance
+        \item Basic obstacle avoidance using potential field
+    \end{itemize}
+    
+    \vspace{0.5cm}
+    \textbf{Known Limitations (To Address):}
+    \begin{itemize}
+        \item HSV detection is color-specific, not robust for real-world
+        \item PID gains are manually tuned, may need optimization
+        \item Not yet tested with real camera noise
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Algorithms Used}
+    \begin{table}[h]
+        \centering
+        \begin{tabular}{ll}
+            \toprule
+            \textbf{Algorithm} & \textbf{Source} \\
+            \midrule
+            HSV Color Detection & Kadouf and Mustafah (2013) \\
+            Cascade PID Control & Salih et al. (2010) \\
+            Potential Field (APF) & Budiyanto et al. (2015) \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+\end{frame}
+
+% ===== SECTION 6: FUTURE WORK =====
+\section{Future Work}
+
+\begin{frame}{Phase 2 Roadmap}
+    \textbf{1. Deep Learning Integration}
+    \begin{itemize}
+        \item Replace HSV with deep learning (YOLO)
+        \item Improve tracking robustness
+    \end{itemize}
+    
+    \vspace{0.4cm}
+    \textbf{2. Hardware Implementation (Phase 2)}
+    \begin{itemize}
+        \item Port algorithms to real drone
+        \item Real-world testing
+    \end{itemize}
+\end{frame}
+
+% ===== REFERENCES =====
+\section{References}
+
+\begin{frame}{References}
+    \begin{thebibliography}{99}
+        \bibitem{salih2010} A. Salih et al., ``Flight PID controller design for a UAV quadrotor,'' \textit{Scientific Research and Essays}, 2010.
+        
+        \bibitem{budiyanto2015} A. Budiyanto et al., ``UAV obstacle avoidance using potential field under dynamic environment,'' \textit{Int. Conf. on Control}, 2015.
+        
+        \bibitem{kadouf2013} H.H.A. Kadouf, Y.M. Mustafah, ``Colour-based object detection and tracking for autonomous quadrotor UAV,'' \textit{IOP Conference Series}, 2013.
+        
+        \bibitem{wang2022} H. Wang, Y. Shi, ``Design of UAV target tracking controller based on visual servo,'' \textit{Journal of Physics}, 2022.
+        
+        \bibitem{alshaer2025} Alshaer et al., ``Vision-Based UAV Detection and Tracking Using Deep Learning and Kalman Filter,'' \textit{Computational Intelligence}, 2025.
+        
+        \bibitem{rozantsev2017} A. Rozantsev et al., ``Fast and Robust UAV to UAV Detection and Tracking from Video.''
+    \end{thebibliography}
+\end{frame}
+
+% ===== THANK YOU =====
+\begin{frame}
+    \centering
+    \Huge{\textbf{Thank You!}}
+    
+    \vspace{1cm}
+    \Large{Questions?}
+    
+    \vspace{1cm}
+    \normalsize
+    \textbf{Project Code:} BTP-2023-124\\
+\end{frame}
+
+% ===== APPENDIX =====
+\appendix
+
+\begin{frame}{Methods Used in simulation (pybullet)}
+    \small
+    \begin{itemize}
+        \item \textbf{Visual Servo Tracking:} Camera pixel error ($e_x, e_y$) and depth are converted into a moving world-frame waypoint.
+        \item \textbf{PD Flight Control:} World-frame PD forces for XY motion and altitude PD thrust for stable chase behavior.
+        \item \textbf{Vision Pipeline:} HSV red thresholding + segmentation mask + contour centroid for robust target detection.
+        \item \textbf{Obstacle Avoidance:} 3D raycast fan with potential-field repulsive vector added to waypoint.
+        \item \textbf{Occlusion Handling:} Target memory with EMA velocity and short-horizon prediction when target is not visible.
+        \item \textbf{Search Strategy:} Side-scan / 360 camera scan with orbit motion when target is lost.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Appendix: Code Structure}
+    \small
+    \begin{verbatim}
+code.py
+|-- Stage 1: URDF Generation
+|   |-- _drone_urdf(), _generate_ground_texture()
+|-- Stage 2: Flight Controller
+|   |-- QuadPID class (cascade control)
+|-- Stage 3: Camera System
+|   |-- Camera parameters, view/projection matrices
+|-- Stage 4: Vision Pipeline
+|   |-- run_vision() - HSV detection
+|   |-- TargetMemory class - occlusion handling
+|   |-- ObstacleProximitySensor class - raycasts
+|-- Stage 5: Visual Servo
+|   |-- WaypointCommander class
+|-- Gym Environment
+    |-- DroneChaseSim(gym.Env)
+    \end{verbatim}
+\end{frame}
+
+\begin{frame}[fragile]{Appendix: Dependencies}
+    \textbf{Python Packages:}
+    \begin{itemize}
+        \item \texttt{pybullet} -- Physics simulation
+        \item \texttt{numpy} -- Numerical computing
+        \item \texttt{opencv-python} -- Computer vision (cv2)
+        \item \texttt{gym} -- RL environment interface
+    \end{itemize}
+    
+    \vspace{0.5cm}
+    \textbf{Installation:}
+    \begin{lstlisting}[language=bash]
+pip install pybullet numpy opencv-python gym
+    \end{lstlisting}
+    
+    \vspace{0.3cm}
+    \textbf{Running:}
+    \begin{lstlisting}[language=bash]
+python code.py
+    \end{lstlisting}
+\end{frame}
+
+\end{document}

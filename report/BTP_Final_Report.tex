@@ -1,0 +1,691 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\graphicspath{{images/}}
+
+% ── Formatting ────────────────────────────────────────────────────────────────
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+% Custom colors
+\definecolor{darkblue}{RGB}{0,51,102}
+\definecolor{linkblue}{RGB}{0,70,140}
+\definecolor{codegreen}{RGB}{40,120,40}
+\definecolor{codegray}{RGB}{100,100,100}
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{sectioncolor}{RGB}{0,51,102}
+
+% Section formatting — clean with a subtle rule
+\titleformat{\section}
+  {\Large\bfseries\color{sectioncolor}}
+  {\thesection.}{0.5em}{}
+  [\vspace{-4pt}\rule{\textwidth}{0.5pt}]
+\titleformat{\subsection}
+  {\large\bfseries\color{sectioncolor!85}}
+  {\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{sectioncolor!70}}
+  {\thesubsubsection}{0.5em}{}
+
+% Header/footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textit{BTP-2023-124: Aerial Target Detection and Tracking}}
+\fancyhead[R]{\small\thepage}
+\fancyfoot[C]{\small IIIT Hyderabad}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.2pt}
+
+% Code listing style
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{darkblue}\bfseries,
+    commentstyle=\color{codegreen}\itshape,
+    stringstyle=\color{red!70!black},
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{codebg},
+    numbers=left,
+    numberstyle=\tiny\color{codegray},
+    language=Python,
+    rulecolor=\color{gray!40},
+    xleftmargin=1.5em,
+    framexleftmargin=1em
+}
+
+% Caption formatting
+\captionsetup{
+    font=small,
+    labelfont={bf,color=darkblue},
+    textfont=it,
+    skip=8pt
+}
+
+% Hyperref setup
+\hypersetup{
+    colorlinks=true,
+    linkcolor=linkblue,
+    citecolor=linkblue,
+    urlcolor=linkblue,
+    pdftitle={Aerial Target Detection and Tracking Using a Drone},
+    pdfauthor={Gautam Gandhi, Parth Tokekar, Deepak Pandey, Kondabattini Roshan}
+}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+% ── Custom Title Page ─────────────────────────────────────────────────────────
+\begin{titlepage}
+    \centering
+    \vspace*{1.5cm}
+    
+    {\Large\textsc{International Institute of Information Technology, Hyderabad}}
+    
+    \vspace{1.5cm}
+    \rule{\textwidth}{1.5pt}
+    \vspace{0.5cm}
+    
+    {\LARGE\bfseries Aerial Target Detection and Tracking\\Using a Drone}
+    
+    \vspace{0.5cm}
+    \rule{\textwidth}{1.5pt}
+    
+    \vspace{0.8cm}
+    {\large\textit{B.Tech Project (BTP) — Final Report}}
+    
+    \vspace{0.3cm}
+    {\large Project Code: \textbf{BTP-2023-124}}
+    
+    \vspace{1.5cm}
+    
+    {\large\textbf{Team Members}}
+    
+    \vspace{0.5cm}
+    \begin{tabular}{l l}
+        \toprule
+        \textbf{Name} & \textbf{Roll Number} \\
+        \midrule
+        Gautam Gandhi & 2023102059 \\
+        Deepak Pandey & 2023102053 \\
+        Parth Tokekar & 2023102041 \\
+        Kondabattini Roshan & 2023102061 \\
+        \bottomrule
+    \end{tabular}
+    
+    \vfill
+    
+    {\large \today}
+\end{titlepage}
+
+% ── Abstract ──────────────────────────────────────────────────────────────────
+\begin{abstract}
+\noindent
+This report describes our B.Tech project on detecting and tracking an aerial target (drone) using another drone. The main idea is simple: a ``chaser'' drone uses its camera to find a ``target'' drone, and then follows it while avoiding obstacles. In our mid-evaluation, we used color-based detection (looking for red color) which only works in controlled conditions. Based on the feedback from our professor, we made two big improvements in this final version: (1)~we replaced the color-based detection with a deep learning model called YOLOv8, which can detect drones by their shape instead of their color, and (2)~we added a Kalman Filter to make the tracking smoother and handle situations when the target is briefly hidden behind obstacles. We also increased the target drone speed to make the simulation more challenging and realistic. Everything runs inside a PyBullet physics simulation where the chaser drone uses a PID flight controller and visual servo control to follow the target.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+% ==============================================================================
+\section{Introduction}
+% ==============================================================================
+
+\subsection{Problem Statement}
+
+The goal of this project is to build an algorithm that allows a ``chaser'' drone to find and follow a moving ``target'' drone all by itself, without any human control. This is a challenging problem because:
+
+\begin{itemize}[noitemsep]
+    \item The target drone is moving, so the chaser needs to detect it quickly
+    \item There can be obstacles (buildings, trees) between the two drones
+    \item The chaser needs to fly safely while chasing — it must avoid crashing
+    \item Everything needs to work in real-time (fast enough for a flying drone)
+\end{itemize}
+
+\subsection{What Changed After Mid-Evaluation}
+
+During our mid-evaluation, the professor gave us two important suggestions:
+
+\begin{enumerate}
+    \item \textbf{Increase target speed:} The target drone was too slow, making the chase too easy. In the real world, a drone you want to track would be moving fast.
+    
+    \item \textbf{Don't rely on color for detection:} Our original algorithm detected the target by looking for red color in the camera image. This is a big limitation because:
+    \begin{itemize}[noitemsep]
+        \item In the real world, you don't know what color the target will be
+        \item Lighting changes can make color detection fail
+        \item Other red objects could be confused with the target
+    \end{itemize}
+    The professor suggested using YOLO (a deep learning model) instead.
+\end{enumerate}
+
+\subsection{Our Approach (Version 2)}
+
+Based on this feedback, we made the following changes:
+
+\begin{enumerate}
+    \item \textbf{YOLOv8 for detection:} We replaced the HSV color filter with YOLOv8-nano, a fast deep learning model. This detects the drone by its shape, not its color. We followed the approach described in Alshaer et al.~\cite{alshaer2025} which combines YOLO detection with Kalman filtering.
+    
+    \item \textbf{Kalman Filter for tracking:} We added a Kalman Filter that smooths out the noisy bounding box positions from YOLO and predicts where the target will be in the next frame. This idea comes from classical tracking theory~\cite{alshaer2025} and helps a lot during brief occlusions.
+    
+    \item \textbf{Faster target:} We increased the target drone's speed by approximately 67\% (from a frequency multiplier of 0.20 to 0.35 on the Lissajous path) and its amplitude (from 4.0m to 5.0m sweep range).
+    
+    \item \textbf{Stronger PID gains:} The flight controller gains were increased (e.g., KP\_XY from 2.5 to 3.5) so the chaser can keep up with the faster target.
+\end{enumerate}
+
+\subsection{Project Phases}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lll}
+        \toprule
+        \textbf{Phase} & \textbf{Focus} & \textbf{Status} \\
+        \midrule
+        Phase 1 (Mid-eval) & HSV detection, basic tracking & Completed \\
+        Phase 2 (Final) & YOLOv8 + Kalman filter, faster target & Completed \\
+        Future & Real hardware testing & Planned \\
+        \bottomrule
+    \end{tabular}
+    \caption{Project phases and their current status.}
+\end{table}
+
+
+% ==============================================================================
+\section{Literature Review}
+% ==============================================================================
+
+We studied the following research papers to build our system. Each paper contributed a specific idea or algorithm that we used in our implementation.
+
+\subsection{PID Flight Control — Salih et al. (2010)}
+
+Salih et al.~\cite{salih2010} describe how to use a cascade PID (Proportional-Integral-Derivative) controller to control a quadcopter's flight. The idea is to have separate PID loops for:
+\begin{itemize}[noitemsep]
+    \item \textbf{Position control:} Controls where the drone goes (X, Y coordinates)
+    \item \textbf{Altitude control:} Controls how high the drone flies (Z coordinate)
+    \item \textbf{Attitude control:} Controls the tilt of the drone (roll, pitch, yaw angles)
+\end{itemize}
+
+We used this cascade architecture in our flight controller. The key equation for altitude control is:
+\begin{equation}
+    F_{thrust} = F_{hover} + K_P \cdot e_z - K_D \cdot \dot{z}
+\end{equation}
+where $F_{hover} = m \cdot g$ is the force needed to hover, $e_z$ is the altitude error, and $K_P$, $K_D$ are the controller gains.
+
+\subsection{Obstacle Avoidance — Budiyanto et al. (2015)}
+
+Budiyanto et al.~\cite{budiyanto2015} describe the Artificial Potential Field (APF) method for obstacle avoidance. The idea is simple: each obstacle pushes the drone away with a ``repulsive force'' that gets stronger as the drone gets closer. The formula is:
+\begin{equation}
+    \vec{F}_{rep} = K_{rep} \cdot \left( \frac{1}{d} - \frac{1}{d_{detect}} \right) \cdot \hat{n}_{away}
+\end{equation}
+where $d$ is the distance to the obstacle, $d_{detect}$ is the maximum detection range, and $\hat{n}_{away}$ is the direction away from the obstacle.
+
+We implemented this using raycasts (virtual laser beams) that the chaser sends out in all directions to detect nearby obstacles.
+
+\subsection{YOLO + Kalman Filter for UAV Tracking — Alshaer et al. (2025)}
+
+Alshaer et al.~\cite{alshaer2025} present a two-stage system for detecting and tracking drones using vision. Their approach is:
+\begin{enumerate}
+    \item \textbf{Stage 1 — Detection:} Use a YOLO (You Only Look Once) deep learning model to detect the drone in each camera frame. They compared YOLOv3, YOLOv4, YOLOv5, and YOLOx.
+    \item \textbf{Stage 2 — Tracking:} Use a Kalman Filter to smooth out the detections and predict the target's position between frames.
+\end{enumerate}
+
+This paper was the main inspiration for our v2 improvements. We adopted their two-stage approach but used the newer YOLOv8 model which is faster and more accurate.
+
+\subsection{Visual Servo Control — Wang and Shi (2022)}
+
+Wang and Shi~\cite{wang2022} describe how to use visual feedback from a camera to control a drone's movements. The basic idea is:
+\begin{itemize}[noitemsep]
+    \item If the target appears to the left in the camera image, turn left
+    \item If the target appears too small (far away), fly forward
+    \item If the target appears too high in the image, fly up
+\end{itemize}
+
+We used this Image-Based Visual Servoing (IBVS) approach to convert the pixel coordinates of the detected target into waypoints for our flight controller.
+
+\subsection{Drones Chasing Drones — Akhloufi et al. (2019)}
+
+Akhloufi et al.~\cite{akhloufi2019} specifically address the problem of one drone chasing another. They propose using deep learning (YOLOv2) for detection combined with a ``Search Area Proposal'' algorithm that predicts where a lost target might be. This paper helped us design our search pattern for when the target goes behind an obstacle.
+
+\subsection{AgilePilot — Khan et al. (2025)}
+
+Khan et al.~\cite{khan2025} present AgilePilot, a system that uses Deep Reinforcement Learning (DRL) for drone navigation in environments with moving obstacles. They use YOLOv8 for object detection and combine it with an Extended Kalman Filter for pose estimation. Their drone reaches speeds up to 3.0 m/s in real-world tests. This paper showed us that combining YOLO with Kalman filtering is an effective approach used in current research.
+
+\subsection{Fast UAV-to-UAV Detection — Rozantsev et al. (2017)}
+
+Rozantsev et al.~\cite{rozantsev2017} study the specific challenges of detecting one drone from another drone's camera. The challenges include: the target appears small in the image, both drones are moving (making detection harder), and the background is complex (sky, buildings). Their work helped us understand why a learning-based approach (like YOLO) is better than a simple color filter for this specific problem.
+
+\subsection{Color-Based Detection — Kadouf and Mustafah (2013)}
+
+Kadouf and Mustafah~\cite{kadouf2013} describe detecting objects using color filtering in the HSV color space. This was the approach we used in Version 1 (mid-evaluation). While simple and fast, it only works when you know the target's color in advance. We have replaced this with YOLO in Version 2.
+% ==============================================================================
+\section{System Architecture and Methodology}
+% ==============================================================================
+
+Our system has five main stages that work together in a loop. The chaser drone runs this loop continuously while flying:
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[scale=0.9, transform shape,
+        block/.style={rectangle, draw, fill=blue!15, text width=2.5cm, 
+                      text centered, rounded corners, minimum height=1.4cm, font=\small},
+        arrow/.style={->, thick, >=stealth}]
+        
+        \node[block, fill=cyan!25] (sensors) at (0,0) {\textbf{SENSORS}\\Camera\\Depth\\Raycasts};
+        \node[block, fill=green!25] (detect) at (3.8,0) {\textbf{DETECTION}\\YOLOv8\\+ Kalman\\Filter};
+        \node[block, fill=orange!30] (decision) at (7.6,0) {\textbf{DECISION}\\Target Memory\\Waypoint Gen.\\Visual Servo};
+        \node[block, fill=red!25] (control) at (11.4,0) {\textbf{CONTROL}\\PID Flight\\Controller};
+        \node[block, fill=purple!25] (motors) at (7.6,-2.8) {\textbf{MOTORS}\\4 Rotors};
+        
+        \draw[arrow] (sensors) -- (detect);
+        \draw[arrow] (detect) -- (decision);
+        \draw[arrow] (decision) -- (control);
+        \draw[arrow] (control) |- (motors);
+        \draw[arrow, dashed] (motors) -| (sensors);
+    \end{tikzpicture}
+    \caption{System architecture — five-stage pipeline from sensors to motors.}
+\end{figure}
+
+\subsection{Stage 1: Physics Setup}
+
+We use PyBullet, a physics simulation engine, to create a realistic environment. The simulation includes:
+\begin{itemize}[noitemsep]
+    \item A ground plane with grass and roads texture
+    \item Two drone models (target in red, chaser in blue)
+    \item 7 buildings and 10 trees as obstacles
+    \item Physics running at 240 Hz for accurate simulation
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{WhatsApp Image 2026-05-13 at 9.41.57 PM.jpeg}
+    \caption{Simulation environment showing the PyBullet 3D view with buildings and trees (right) and the chaser drone's onboard camera feed with HUD overlay (top-left inset). The camera feed shows YOLO-based target detection with bounding box, distance readout, and memory state indicators.}
+    \label{fig:sim_overview}
+\end{figure}
+
+\subsection{Stage 2: Flight Controller (Cascade PID)}
+
+The flight controller uses the cascade PID approach from Salih et al.~\cite{salih2010}. A key design decision: we apply thrust in the \textbf{world frame} (straight up) instead of the body frame. This means the drone always fights gravity correctly, even when it is tilted.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lcccc}
+        \toprule
+        \textbf{Controller} & \textbf{$K_P$ (v1)} & \textbf{$K_P$ (v2)} & \textbf{$K_D$ (v2)} & \textbf{Purpose} \\
+        \midrule
+        XY Position & 2.5 & \textbf{3.5} & 2.5 & Horizontal movement \\
+        Altitude & 6.0 & \textbf{7.0} & 4.5 & Height control \\
+        Max tilt & 30\textdegree & \textbf{35\textdegree} & -- & Agility limit \\
+        \bottomrule
+    \end{tabular}
+    \caption{PID gains comparison between v1 and v2. Gains were increased for faster pursuit.}
+\end{table}
+
+\subsection{Stage 3: Onboard Camera}
+
+The chaser drone has a forward-facing camera with these settings:
+\begin{itemize}[noitemsep]
+    \item Resolution: 320 $\times$ 240 pixels
+    \item Field of view: 75\textdegree{} horizontal
+    \item Provides RGB image, depth buffer, and segmentation buffer
+\end{itemize}
+
+\subsection{Stage 4: Vision Pipeline (v2 — YOLOv8 + Kalman Filter)}
+
+This is where the biggest change happened in Version 2. We replaced the HSV color detection with a two-stage approach:
+
+\subsubsection{Stage 4a: YOLOv8 Detection}
+
+YOLO (You Only Look Once) is a deep learning model that can detect objects in images in real-time~\cite{alshaer2025}. We use \textbf{YOLOv8-nano}, the smallest and fastest version, which is suitable for running on a drone's limited computing power.
+
+\vspace{6pt}
+\textbf{How it works:}
+\begin{enumerate}[noitemsep]
+    \item The camera captures an RGB image
+    \item The image is passed through the YOLOv8 neural network
+    \item The network outputs bounding boxes around detected objects, along with confidence scores
+    \item We pick the detection with the highest confidence
+    \item We verify the detection using PyBullet's segmentation buffer (to make sure we are looking at the target drone and not an obstacle)
+\end{enumerate}
+
+\vspace{6pt}
+\textbf{Fallback mechanism:} If YOLO does not detect anything (e.g., the drone is very far away and appears small), we fall back to using the segmentation buffer to find the target by its object ID. This is not color-based — it uses the simulation's object identity.
+
+\vspace{6pt}
+\textbf{Comparison with v1 (HSV detection):}
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lll}
+        \toprule
+        \textbf{Feature} & \textbf{v1 (HSV)} & \textbf{v2 (YOLOv8)} \\
+        \midrule
+        Detection method & Color filter (red) & Shape/appearance \\
+        Works with any color? & No & Yes \\
+        Handles lighting changes? & Poorly & Well \\
+        Needs training data? & No & Yes (pre-trained) \\
+        Speed & Very fast & Fast (with GPU) \\
+        False positives & Common & Rare \\
+        \bottomrule
+    \end{tabular}
+    \caption{Comparison of detection methods: HSV vs YOLOv8.}
+\end{table}
+
+\subsubsection{Stage 4b: Kalman Filter Tracking}
+
+The Kalman Filter is a mathematical tool that estimates the true position of a moving object from noisy measurements~\cite{alshaer2025}. We use it to:
+\begin{itemize}[noitemsep]
+    \item \textbf{Smooth} the bounding box positions (YOLO detections can be jittery)
+    \item \textbf{Predict} where the target will be in the next frame (useful when YOLO misses a frame)
+    \item \textbf{Bridge short gaps} when the target is briefly hidden
+\end{itemize}
+
+\textbf{State vector:} $\mathbf{x} = [c_x, c_y, v_x, v_y]^T$ — position and velocity in pixel coordinates.
+
+\textbf{Motion model (constant velocity):}
+\begin{equation}
+    \mathbf{x}_{t+1} = \mathbf{F} \cdot \mathbf{x}_t + \mathbf{w}_t, \quad
+    \mathbf{F} = \begin{bmatrix} 1 & 0 & 1 & 0 \\ 0 & 1 & 0 & 1 \\ 0 & 0 & 1 & 0 \\ 0 & 0 & 0 & 1 \end{bmatrix}
+\end{equation}
+
+\textbf{Measurement model:}
+\begin{equation}
+    \mathbf{z}_t = \mathbf{H} \cdot \mathbf{x}_t + \mathbf{v}_t, \quad
+    \mathbf{H} = \begin{bmatrix} 1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \end{bmatrix}
+\end{equation}
+
+The filter runs two steps every frame:
+\begin{enumerate}[noitemsep]
+    \item \textbf{Predict:} Estimate where the target should be based on its current velocity
+    \item \textbf{Update:} Correct the prediction using the actual YOLO detection (if available)
+\end{enumerate}
+
+If no detection is available (target briefly hidden), the filter keeps predicting using the last known velocity for up to 15 frames.
+
+\subsubsection{Stage 4c: Target Memory (Occlusion Handling)}
+
+When the target goes behind a building, the chaser uses a three-state system:
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[scale=0.85, transform shape,
+        state/.style={rectangle, draw, rounded corners, minimum width=3cm, 
+                      minimum height=0.9cm, font=\small}]
+        
+        \node[state, fill=green!30] (tracking) at (0,0) {TRACKING};
+        \node[state, fill=orange!30] (predicting) at (6,0) {PREDICTING};
+        \node[state, fill=red!30] (searching) at (6,-2.5) {SEARCHING};
+        
+        \draw[->, thick] (tracking) -- node[above, font=\small] {target lost} (predicting);
+        \draw[->, thick] (predicting) -- node[right, font=\small] {timeout (5s)} (searching);
+        \draw[->, thick] (searching) -| node[below, pos=0.25, font=\small] {target found} (-1,-2.5) |- (tracking);
+        \draw[->, thick] (predicting) to[out=180, in=90] node[left, pos=0.6, font=\small] {target visible} (tracking);
+    \end{tikzpicture}
+    \caption{State machine for handling target occlusion.}
+\end{figure}
+
+\begin{itemize}
+    \item \textbf{TRACKING:} Target is visible — use direct visual servo
+    \item \textbf{PREDICTING:} Target just disappeared — use velocity-based prediction (up to 5 seconds):
+    \begin{equation}
+        \vec{p}_{predicted} = \vec{p}_{last\_seen} + \vec{v}_{estimated} \cdot \Delta t
+    \end{equation}
+    \item \textbf{SEARCHING:} Target lost for too long — fly an orbit pattern while spinning the camera 360\textdegree
+\end{itemize}
+
+\subsubsection{Stage 4d: Obstacle Avoidance}
+
+The obstacle avoidance system uses raycasts (virtual laser beams) and the Artificial Potential Field method from Budiyanto et al.~\cite{budiyanto2015}:
+\begin{itemize}[noitemsep]
+    \item 16 horizontal rays (full 360\textdegree{} coverage)
+    \item 3 vertical angles ($-20$\textdegree, $0$\textdegree, $+20$\textdegree)
+    \item Detection range: 4.0 meters
+    \item Generates a repulsive force that pushes the waypoint away from obstacles
+\end{itemize}
+
+\subsection{Stage 5: Visual Servo Control}
+
+The visual servo converts the detection output into waypoints for the flight controller~\cite{wang2022}:
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lcl}
+        \toprule
+        \textbf{Parameter} & \textbf{Value (v2)} & \textbf{What it does} \\
+        \midrule
+        $K_{S,yaw}$ & 0.00018 & Turns camera toward target \\
+        $K_{S,alt}$ & 0.0010 & Adjusts height to keep target centered \\
+        $K_{S,dist}$ & 0.025 & Moves forward/backward to keep distance \\
+        $d_{desired}$ & 2.0 m & How far the chaser stays from target \\
+        \bottomrule
+    \end{tabular}
+    \caption{Visual servo parameters in Version 2.}
+\end{table}
+
+
+% ==============================================================================
+\section{Implementation Details}
+% ==============================================================================
+
+\subsection{Software and Dependencies}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{ll}
+        \toprule
+        \textbf{Package} & \textbf{Purpose} \\
+        \midrule
+        \texttt{pybullet} & Physics simulation engine \\
+        \texttt{numpy} & Numerical computations \\
+        \texttt{opencv-python} & Image processing, Kalman filter \\
+        \texttt{gym} & Environment interface \\
+        \texttt{ultralytics} & YOLOv8 deep learning model \\
+        \bottomrule
+    \end{tabular}
+    \caption{Python packages used in the implementation.}
+\end{table}
+
+\subsection{Code Structure}
+
+The code follows a modular design with clear separation of stages:
+
+\begin{verbatim}
+code_v2.py
+|-- Stage 1: URDF Generation
+|   |-- _drone_urdf(), _generate_ground_texture()
+|-- Stage 2: Flight Controller
+|   |-- QuadPID class (cascade PD control)
+|-- Stage 3: Camera System
+|   |-- Camera parameters, depth conversion
+|-- Stage 4: Vision Pipeline (NEW in v2)
+|   |-- run_vision_yolo() — YOLOv8 detection
+|   |-- KalmanBoxTracker class — Kalman filter
+|   |-- TargetMemory class — occlusion handling
+|   |-- ObstacleProximitySensor class — raycasts
+|-- Stage 5: Visual Servo
+|   |-- WaypointCommander class
+|-- Gym Environment
+    |-- DroneChaseSim(gym.Env)
+\end{verbatim}
+
+\subsection{How to Run}
+
+\begin{lstlisting}[language=bash]
+# Install dependencies
+pip install pybullet numpy opencv-python gym ultralytics
+
+# Run the simulation
+python code_v2.py
+\end{lstlisting}
+
+Controls (click the PyBullet window first):
+\begin{itemize}[noitemsep]
+    \item \texttt{M} — Toggle between manual and scripted target mode
+    \item Arrow keys — Move target drone (in manual mode)
+    \item \texttt{R}/\texttt{F} — Target altitude up/down
+    \item \texttt{Q} — Quit simulation (press in camera window)
+\end{itemize}
+
+
+% ==============================================================================
+\section{Results and Observations}
+% ==============================================================================
+
+\subsection{Simulation Demo}
+
+A video recording of the full simulation run is available at:
+\begin{center}
+    \url{https://drive.google.com/file/d/13oFV-DzfM-06K62bpCPM3msN7yRUwSZP/view?usp=drive_link}
+\end{center}
+
+Figure~\ref{fig:sim_tracking} shows a screenshot from the simulation where the chaser is actively tracking the target.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{WhatsApp Image 2026-05-13 at 9.41.57 PM.jpeg}
+    \caption{Chaser drone tracking the target in the simulation. The onboard camera HUD (top-left) shows: detection bounding box with distance (2.39m), memory state (TRACKING), obstacle proximity (2.86m), and separation distance (1.56m). The 3D view shows the environment with buildings (grey), trees (green), target drone (red cross, far right), and chaser drone (blue cross).}
+    \label{fig:sim_tracking}
+\end{figure}
+
+\subsection{What Works Well}
+
+\begin{enumerate}
+    \item \textbf{YOLOv8 detection works regardless of target color:} The chaser can find the target drone even if we change its color, because YOLO looks at shape, not color.
+    
+    \item \textbf{Kalman filter provides smooth tracking:} The bounding box positions are much less jittery compared to using raw YOLO detections.
+    
+    \item \textbf{Chaser keeps up with faster target:} With the re-tuned PID gains, the chaser can follow the target even at the increased speed.
+    
+    \item \textbf{Obstacle avoidance still works:} The potential field approach successfully steers the chaser around buildings and trees.
+    
+    \item \textbf{Occlusion handling works well:} When the target goes behind a building, the Kalman filter prediction combined with target memory helps the chaser predict where the target went and re-acquire it.
+\end{enumerate}
+
+\subsection{Version 1 vs Version 2 Comparison}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lcc}
+        \toprule
+        \textbf{Feature} & \textbf{Version 1} & \textbf{Version 2} \\
+        \midrule
+        Detection method & HSV color filter & YOLOv8 + segmentation \\
+        Tracking filter & None & Kalman filter \\
+        Target speed (freq) & 0.20 & 0.35 (75\% faster) \\
+        Target amplitude & 4.0 m & 5.0 m (25\% wider) \\
+        PID KP\_XY & 2.5 & 3.5 (40\% stronger) \\
+        PID KP\_ALT & 6.0 & 7.0 (17\% stronger) \\
+        Max tilt angle & 30\textdegree & 35\textdegree \\
+        Color dependency & Yes (red only) & No \\
+        Occlusion recovery & Velocity prediction & KF + velocity prediction \\
+        \bottomrule
+    \end{tabular}
+    \caption{Side-by-side comparison of Version 1 and Version 2.}
+\end{table}
+
+\subsection{Known Limitations}
+
+\begin{itemize}
+    \item \textbf{YOLO on simulation images:} The pre-trained YOLO model was trained on real-world images (COCO dataset), so it may not always detect the simulated drone model. We handle this with a segmentation-based fallback. In a real deployment, you would fine-tune the model on drone images.
+    
+    \item \textbf{No real hardware testing yet:} Everything runs in simulation. Real-world factors like wind, camera shake, and compute limits would need to be addressed.
+    
+    \item \textbf{Linear Kalman Filter assumption:} Our Kalman filter uses a constant-velocity model, which works well for smooth motion but struggles with sudden direction changes. An Extended Kalman Filter (EKF) could handle this better~\cite{alshaer2025}.
+\end{itemize}
+
+
+% ==============================================================================
+\section{Future Work}
+% ==============================================================================
+
+\begin{enumerate}
+    \item \textbf{Fine-tune YOLOv8 on drone images:} Train the model on a custom dataset of drone images for much better detection accuracy.
+    
+    \item \textbf{Use Extended Kalman Filter:} Replace the linear Kalman filter with an EKF that can handle non-linear target motion (sudden turns, acceleration).
+    
+    \item \textbf{Hardware deployment:} Port the algorithm to a real drone with an onboard camera and computer (like NVIDIA Jetson).
+    
+    \item \textbf{Reinforcement Learning:} Train the chaser using deep reinforcement learning (as in AgilePilot~\cite{khan2025}) for more adaptive behavior.
+\end{enumerate}
+
+
+% ==============================================================================
+\section{Conclusion}
+% ==============================================================================
+
+In this project, we built a system where one drone can detect and follow another drone all by itself. We started with a basic color-based approach (Version 1) and improved it significantly (Version 2) based on our professor's feedback.
+
+The two main improvements were:
+\begin{enumerate}
+    \item Replacing HSV color detection with YOLOv8 deep learning — this makes the system work regardless of the target's color
+    \item Adding a Kalman Filter — this makes tracking smoother and helps during brief occlusions
+\end{enumerate}
+
+We also increased the target's speed and re-tuned the flight controller to handle faster chase scenarios. The whole system works inside a PyBullet simulation with obstacles, demonstrating that the chaser drone can follow a fast-moving target while avoiding buildings and trees.
+
+While this is currently a simulation-based project, the algorithms we used (YOLOv8, Kalman Filter, PID control, potential field obstacle avoidance) are all well-established in real drone systems. With proper hardware and model fine-tuning, this system could be deployed on real drones.
+
+
+% ==============================================================================
+% REFERENCES
+% ==============================================================================
+
+\begin{thebibliography}{99}
+
+\bibitem{salih2010}
+A.~L.~Salih, M.~Moghavvemi, H.~A.~F.~Mohamed, and K.~S.~Gaeid,
+``Flight PID controller design for a UAV quadrotor,''
+\textit{Scientific Research and Essays}, vol.~5, no.~23, pp.~3660--3667, 2010.
+
+\bibitem{budiyanto2015}
+A.~Budiyanto, A.~Cahyadi, T.~B.~Adji, and O.~Wahyunggoro,
+``UAV obstacle avoidance using potential field under dynamic environment,''
+in \textit{Proc. International Conference on Control, Electronics, Renewable Energy and Communications (ICCEREC)}, pp.~187--192, 2015.
+
+\bibitem{kadouf2013}
+H.~H.~A.~Kadouf and Y.~M.~Mustafah,
+``Colour-based object detection and tracking for autonomous quadrotor UAV,''
+\textit{IOP Conference Series: Materials Science and Engineering}, vol.~53, no.~1, 2013.
+
+\bibitem{wang2022}
+H.~Wang and Y.~Shi,
+``Design of UAV target tracking controller based on visual servo,''
+\textit{Journal of Physics: Conference Series}, vol.~2173, 2022.
+
+\bibitem{alshaer2025}
+N.~Alshaer, R.~Abdelfatah, and T.~Ismail,
+``Vision-Based UAV Detection and Tracking Using Deep Learning and Kalman Filter,''
+\textit{Computational Intelligence}, vol.~41, no.~1, 2025.
+
+\bibitem{akhloufi2019}
+M.~A.~Akhloufi, A.~Couturier, and N.~A.~Castro,
+``Drones Chasing Drones: Reinforcement Learning and Deep Search Area Proposal,''
+\textit{Drones}, vol.~3, no.~3, p.~58, 2019.
+
+\bibitem{khan2025}
+R.~A.~Khan, V.~Serpiva, D.~Aschalew, A.~Fedoseev, and D.~Tsetserukou,
+``AgilePilot: DRL-Based Drone Agent for Real-Time Motion Planning in Dynamic Environments by Leveraging Object Detection,''
+in \textit{Proc. International Conference on Unmanned Aircraft Systems (ICUAS)}, 2025.
+
+\bibitem{rozantsev2017}
+A.~Rozantsev, V.~Lepetit, and P.~Fua,
+``Detecting Flying Objects Using a Single Moving Camera,''
+\textit{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol.~39, no.~5, pp.~879--892, 2017.
+
+\end{thebibliography}
+
+\end{document}

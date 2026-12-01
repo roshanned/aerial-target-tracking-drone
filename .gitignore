@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Generated at runtime by the simulators
+src/urdf_tmp/
+urdf_tmp/
+
+# Model weights (auto-downloaded by ultralytics on first run)
+*.pt
+
+# Third-party papers (copyrighted; links are in the README)
+Literature Review/
+
+# Local scratch / notes
+/prompt.txt
+/images/
+
+# LaTeX build artefacts
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.nav
+*.snm
+*.vrb
