@@ -244,6 +244,14 @@ KS_ALT  = 0.0010   # pixel y-error → altitude delta
 KS_DIST = 0.025    # depth error   → forward delta
 DESIRED_DIST = 2.0  # m – follow distance
 
+MAX_VALID_DEPTH = 0.8 * CAM_FAR   # [fix] readings beyond this are background
+
+# Tangent of the half field-of-view, used to turn normalised pixel offsets
+# into viewing angles (pinhole model).
+TAN_HALF_VFOV = math.tan(math.radians(CAM_FOV) / 2)
+TAN_HALF_HFOV = TAN_HALF_VFOV * CAM_W / CAM_H
+
+
 def depth_from_buffer(raw: float) -> float:
     """Convert PyBullet normalised depth [0,1] to metric distance (m)."""
     return CAM_FAR * CAM_NEAR / (CAM_FAR - (CAM_FAR - CAM_NEAR) * raw)
@@ -374,11 +382,25 @@ def run_vision_yolo(bgr_img, depth_buf, seg_buf=None, target_id=-1):
     cx_n = (cx - CAM_W / 2) / (CAM_W / 2)
     cy_n = (cy - CAM_H / 2) / (CAM_H / 2)
 
-    # Depth at center of bounding box
-    cy_d = int(np.clip(cy, 0, CAM_H - 1))
-    cx_d = int(np.clip(cx, 0, CAM_W - 1))
-    raw_d = depth_buf[cy_d, cx_d]
-    dist  = depth_from_buffer(float(raw_d))
+    # [fix] Robust depth. The original code read the single depth pixel at
+    # the box centre. The drone is a thin "+" shape, so that pixel often
+    # misses the airframe and hits the sky at the far plane (~50 m); one
+    # such outlier sent the waypoint 50 m away and corrupted the target
+    # velocity estimate. We now take a low percentile of all depth values
+    # inside the box (the target is the nearest surface in its own box)
+    # and reject readings that are still at the far plane.
+    bx1, by1 = max(0, x1), max(0, y1)
+    bx2, by2 = min(CAM_W, max(x2, x1 + 1)), min(CAM_H, max(y2, y1 + 1))
+    box_depth = depth_buf[by1:by2, bx1:bx2]
+    if box_depth.size == 0:
+        LAST_DETECTION_SOURCE = None
+        return None, None, None, vis
+    dist = depth_from_buffer(float(np.percentile(box_depth, 10)))
+    if dist > MAX_VALID_DEPTH:
+        LAST_DETECTION_SOURCE = None
+        cv2.putText(vis, "DEPTH INVALID", (10, 25),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
+        return None, None, None, vis
 
     # ── Draw annotations ──
     color = (0, 255, 0) if best_conf >= 0.5 else (0, 200, 255)
@@ -452,8 +474,9 @@ class KalmanBoxTracker:
         """Update the filter with a new detection."""
         measurement = np.array([[np.float32(cx)], [np.float32(cy)]])
 
-        if not self._initialized:
-            # Initialize state with first measurement
+        if not self._initialized or self._frames_since_update > self.MAX_COAST:
+            # [fix] (Re-)initialise from the measurement, including after a
+            # long gap, instead of correcting a stale coasted state.
             self.kf.statePre = np.array(
                 [[np.float32(cx)], [np.float32(cy)],
                  [np.float32(0)], [np.float32(0)]])
@@ -480,6 +503,10 @@ class KalmanBoxTracker:
         cy = float(predicted[1, 0])
         return cx, cy
 
+    def filtered(self):
+        """Posterior (smoothed) position after the latest update."""
+        return float(self.kf.statePost[0, 0]), float(self.kf.statePost[1, 0])
+
     def reset(self):
         """Reset the tracker."""
         self._initialized = False
@@ -501,6 +528,8 @@ class TargetMemory:
     """
 
     PREDICT_TIMEOUT = 5.0   # seconds before switching to search
+    MAX_TARGET_SPEED = 8.0  # [fix] m/s; faster "velocities" are outliers
+    MAX_EXTRAPOLATION = 1.5 # [fix] s; constant-velocity extrapolation horizon
 
     def __init__(self):
         self.last_seen_pos  = None
@@ -518,8 +547,11 @@ class TargetMemory:
         if self._prev_pos is not None and sim_time > self._prev_time:
             dt = sim_time - self._prev_time
             raw_vel = (pos - self._prev_pos) / dt
-            self.estimated_vel = (self._vel_alpha * raw_vel +
-                                  (1 - self._vel_alpha) * self.estimated_vel)
+            # [fix] Ignore physically impossible jumps (e.g. a bad depth
+            # reading) instead of letting them dominate the EMA.
+            if np.linalg.norm(raw_vel) <= self.MAX_TARGET_SPEED:
+                self.estimated_vel = (self._vel_alpha * raw_vel +
+                                      (1 - self._vel_alpha) * self.estimated_vel)
         self._prev_pos      = pos.copy()
         self._prev_time     = sim_time
         self.last_seen_pos  = pos.copy()
@@ -534,7 +566,11 @@ class TargetMemory:
             return
         dt_lost = sim_time - self.last_seen_time
         if dt_lost < self.PREDICT_TIMEOUT:
-            self.predicted_pos = self.last_seen_pos + self.estimated_vel * dt_lost
+            # [fix] Extrapolate for at most MAX_EXTRAPOLATION seconds, then
+            # hold. The target turns every few seconds, so extrapolating a
+            # stale velocity for the full 5 s drove the chaser the wrong way.
+            horizon = min(dt_lost, self.MAX_EXTRAPOLATION)
+            self.predicted_pos = self.last_seen_pos + self.estimated_vel * horizon
             self.predicted_pos[2] = float(np.clip(self.predicted_pos[2], 0.5, 8.0))
             self.state = "PREDICTING"
         else:
@@ -564,6 +600,7 @@ class ObstacleProximitySensor:
     DETECT_RANGE        = 4.0
     CRITICAL_RANGE      = 0.8
     K_REPULSIVE         = 3.0
+    MAX_REPULSION       = 1.5   # [fix] m; cap on the summed waypoint offset
 
     def __init__(self, chaser_id, target_id, ground_id, obstacle_ids):
         self.chaser_id    = chaser_id
@@ -608,6 +645,13 @@ class ObstacleProximitySensor:
                     ray_hits.append((pos.tolist(), hit_pos.tolist(), True))
                 else:
                     ray_hits.append((pos.tolist(), ray_end.tolist(), False))
+
+        # [fix] Up to 48 rays can hit the same wall and their contributions
+        # add up, which made the waypoint jump several metres per tick.
+        # Cap the magnitude of the summed offset.
+        mag = np.linalg.norm(repulsive)
+        if mag > self.MAX_REPULSION:
+            repulsive *= self.MAX_REPULSION / mag
 
         return repulsive, closest_dist, ray_hits
 # ==============================================================================
@@ -952,29 +996,31 @@ class DroneChaseSim(gym.Env):
             if cx_n is not None:
                 px_cx = cx_n * (CAM_W / 2) + CAM_W / 2
                 px_cy = cy_n * (CAM_H / 2) + CAM_H / 2
+                # [fix] Standard predict -> correct cycle, once per frame.
+                # The original called predict() twice per frame, so the
+                # filter state advanced two steps per measurement.
                 self._kalman_tracker.predict()
                 self._kalman_tracker.update(px_cx, px_cy)
-
-                kf_pred = self._kalman_tracker.predict()
-                if kf_pred is not None:
-                    kf_cx, kf_cy = kf_pred
-                    cx_n = (kf_cx - CAM_W / 2) / (CAM_W / 2)
-                    cy_n = (kf_cy - CAM_H / 2) / (CAM_H / 2)
+                kf_cx, kf_cy = self._kalman_tracker.filtered()
+                cx_n = (kf_cx - CAM_W / 2) / (CAM_W / 2)
+                cy_n = (kf_cy - CAM_H / 2) / (CAM_H / 2)
 
                 self._last_cx_n = cx_n
                 self._last_cy_n = cy_n
                 self._last_dist = dist_m
 
-                bearing = (self._wp_commander.yaw
-                           + cx_n * math.radians(CAM_FOV / 2))
-                v_fov = CAM_FOV * (CAM_H / CAM_W)
-                elev = -cy_n * math.radians(v_fov / 2)
-                horiz_dist = dist_m * math.cos(elev)
-                t_world_est = np.array([
-                    c_pos[0] + horiz_dist * math.cos(bearing),
-                    c_pos[1] + horiz_dist * math.sin(bearing),
-                    c_pos[2] + dist_m * math.sin(elev),
-                ])
+                # [fix] Pinhole back-projection of the detection into the
+                # world frame. dist_m is depth along the optical axis. The
+                # original used bearing = yaw + offset, but a target on the
+                # RIGHT of the image lies at a SMALLER yaw (yaw is CCW), and
+                # it treated the 75 deg vertical FOV as horizontal.
+                cam_yaw = self._wp_commander.yaw
+                fwd   = np.array([math.cos(cam_yaw), math.sin(cam_yaw), 0.0])
+                right = np.array([math.sin(cam_yaw), -math.cos(cam_yaw), 0.0])
+                up    = np.array([0.0, 0.0, 1.0])
+                ray = (fwd + cx_n * TAN_HALF_HFOV * right
+                       - cy_n * TAN_HALF_VFOV * up)
+                t_world_est = np.array(c_pos) + dist_m * ray
                 self._target_memory.update_visible(t_world_est, sim_time)
                 self._wp_commander.update(cx_n, cy_n, dist_m, c_pos, yaw,
                                           repulsive_force=repulsive)
