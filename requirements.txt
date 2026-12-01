@@ -3,3 +3,4 @@ numpy>=1.24,<2.0
 opencv-python>=4.8
 gym==0.26.2
 ultralytics>=8.0
+matplotlib>=3.7     # only for scripts/plot_results.py
