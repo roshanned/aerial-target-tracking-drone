@@ -25,6 +25,7 @@ Metrics (computed after a warm-up period)
 """
 
 import argparse
+import csv
 import importlib.util
 import json
 import math
@@ -47,16 +48,16 @@ COLORS = {
 }
 
 
-def load_sim(version):
+def load_sim(version, path=None):
     name = f"sim_{version}"
-    spec = importlib.util.spec_from_file_location(name, SRC[version])
+    spec = importlib.util.spec_from_file_location(name, path or SRC[version])
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
-def run(version, duration, warmup, target_color, yolo_only, mod=None):
+def run(version, duration, warmup, target_color, yolo_only, mod=None, trace_path=None):
     mod = mod or load_sim(version)
     p = mod.p
 
@@ -75,6 +76,7 @@ def run(version, duration, warmup, target_color, yolo_only, mod=None):
 
     setattr(mod, vis_name, timed_vision)
 
+    np.random.seed(0)                       # ground-texture noise -> repeatable runs
     env = mod.DroneChaseSim(render_mode="direct")
     env.reset()
     if target_color != "red":
@@ -116,10 +118,19 @@ def run(version, duration, warmup, target_color, yolo_only, mod=None):
             "clearance": clearance,
             "contact": contact,
             "chaser_speed": float(np.linalg.norm(p.getBaseVelocity(env._chaser_id)[0])),
+            "cx": c_pos[0], "cy": c_pos[1], "cz": c_pos[2],
+            "tx": t_pos[0], "ty": t_pos[1], "tz": t_pos[2],
         })
 
     wall = time.time() - wall0
     env.close()
+    if trace_path:
+        with open(trace_path, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(log[0].keys()))
+            w.writeheader()
+            for r in log:
+                w.writerow({k: (round(v, 4) if isinstance(v, float) else v)
+                            for k, v in r.items()})
     setattr(mod, vis_name, orig_vision)
     return summarize(log, latencies, version, duration, warmup, target_color,
                      yolo_only, wall)
@@ -209,20 +220,25 @@ def main():
     ap.add_argument("--yolo-only", action="store_true",
                     help="v2 ablation: disable segmentation verification/fallback")
     ap.add_argument("--all", action="store_true", help="run every scenario in SCENARIOS")
+    ap.add_argument("--src", help="evaluate this simulator file instead of the default "
+                                  "for --version (e.g. an older revision)")
+    ap.add_argument("--name", help="result file name (default derived from options)")
     ap.add_argument("--out", default=os.path.join(ROOT, "results"))
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
     todo = SCENARIOS if args.all else [(
-        f"{args.version}_{args.target_color}" + ("_yolo_only" if args.yolo_only else ""),
+        args.name or f"{args.version}_{args.target_color}"
+        + ("_yolo_only" if args.yolo_only else ""),
         args.version, args.target_color, args.yolo_only)]
 
     mods = {}
     for name, ver, color, yo in todo:
         if ver not in mods:
-            mods[ver] = load_sim(ver)
+            mods[ver] = load_sim(ver, None if args.all else args.src)
         print(f"\n=== {name} ({args.duration:.0f} s simulated) ===", flush=True)
-        res = run(ver, args.duration, args.warmup, color, yo, mod=mods[ver])
+        res = run(ver, args.duration, args.warmup, color, yo, mod=mods[ver],
+                  trace_path=os.path.join(args.out, f"{name}_trace.csv"))
         print(json.dumps(res, indent=2), flush=True)
         with open(os.path.join(args.out, f"{name}.json"), "w") as f:
             json.dump(res, f, indent=2)

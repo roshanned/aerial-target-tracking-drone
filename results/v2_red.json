@@ -1,0 +1,49 @@
+{
+  "scenario": {
+    "version": "v2",
+    "target_color": "red",
+    "yolo_only": false,
+    "sim_seconds": 90.0,
+    "warmup_s": 5.0,
+    "ticks": 10200
+  },
+  "separation_m": {
+    "mean": 4.159,
+    "median": 3.895,
+    "p95": 8.043,
+    "max": 15.013,
+    "within_3m_pct": 19.3
+  },
+  "state_pct": {
+    "TRACKING": 74.5,
+    "PREDICTING": 24.2,
+    "SEARCHING": 1.4
+  },
+  "losses": {
+    "count": 34,
+    "mean_duration_s": 0.64,
+    "max_duration_s": 6.15
+  },
+  "bearing_error_deg": {
+    "median": 6.2,
+    "p95": 102.0
+  },
+  "obstacles": {
+    "min_clearance_m": -0.02,
+    "contact_ticks": 42
+  },
+  "chaser_speed_mps": {
+    "mean": 1.71,
+    "max": 7.61
+  },
+  "vision_ms": {
+    "mean": 23.11,
+    "p95": 34.91
+  },
+  "wall_clock_s": 857.3,
+  "detection_source_pct": {
+    "yolo": 8.5,
+    "seg_fallback": 66.0,
+    "none": 25.5
+  }
+}
